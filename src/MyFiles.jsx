@@ -26,6 +26,7 @@ export default function MyFiles({ visible, youtubePlaying, pauseYoutube }) {
   const [src, setSrc] = useState("");
   const [shuffle, setShuffle] = useState(false);
   const [error, setError] = useState("");
+  const [filter, setFilter] = useState("");
   const audio = useRef(null);
 
   const load = () => run("readonly", store => store.getAll()).then(setSongs).catch(() => setError("This browser could not open your saved files."));
@@ -41,6 +42,7 @@ export default function MyFiles({ visible, youtubePlaying, pauseYoutube }) {
   useEffect(() => { if (youtubePlaying) audio.current?.pause(); }, [youtubePlaying]);
 
   async function add(event) {
+    navigator.storage?.persist?.();
     const files = [...event.target.files];
     event.target.value = "";
     try {
@@ -64,13 +66,21 @@ export default function MyFiles({ visible, youtubePlaying, pauseYoutube }) {
     setCurrent({ ...songs[j] });
   }
 
+  useEffect(() => {
+    if (!current || !navigator.mediaSession) return;
+    navigator.mediaSession.metadata = new MediaMetadata({ title: current.name, artist: "My files" });
+    navigator.mediaSession.setActionHandler("nexttrack", next);
+    return () => navigator.mediaSession.setActionHandler("nexttrack", null);
+  }, [current, songs, shuffle]);
+
   return <section className="section-block page-section" hidden={!visible && !current}>
     {visible && <>
       <h1 className="page-title">My files</h1>
       <p className="muted">Add music files from your device. They stay on this device and play without internet.</p>
       <label className="hero-button">Add music<input type="file" accept="audio/*" multiple hidden onChange={add}/></label>
       {error && <div className="notice">{error}</div>}
-      {songs.map(s => <div className="file-row" key={s.id}>
+      <input className="file-filter" placeholder="Search my files" value={filter} onChange={e => setFilter(e.target.value)}/>
+      {songs.filter(s => s.name.toLowerCase().includes(filter.toLowerCase())).map(s => <div className="file-row" key={s.id}>
         <button className="file-name" onClick={() => setCurrent({ ...s })}>{current?.id === s.id ? "▶ " : ""}{s.name}</button>
         <button className="see-all" onClick={() => remove(s.id)}>Remove</button>
       </div>)}

@@ -1,17 +1,19 @@
 import { initializeApp } from "firebase/app";
 import { getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, updateProfile } from "firebase/auth";
-import { getFirestore, collection, doc, getDocs, setDoc, addDoc, deleteDoc, updateDoc, arrayUnion, query, orderBy, limit } from "firebase/firestore";
+import { initializeFirestore, persistentLocalCache, collection, doc, getDocs, setDoc, addDoc, deleteDoc, updateDoc, arrayUnion, query, orderBy, limit } from "firebase/firestore";
 
+// Firebase web settings are public by design. firestore.rules protects the data.
 const config = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
-  appId: import.meta.env.VITE_FIREBASE_APP_ID
+  apiKey: "AIzaSyB1bp4D9WQHDOy3_pMUIwVqWpQvzRKgCPg",
+  authDomain: "vybe-5e0d1.firebaseapp.com",
+  projectId: "vybe-5e0d1",
+  appId: "1:20802916567:web:d652fd672d8a45efcd2092"
 };
-export const hasFirebase = Object.values(config).every(Boolean);
-const app = hasFirebase ? initializeApp(config) : null;
-const auth = app && getAuth(app);
-const db = app && getFirestore(app);
+export const hasFirebase = true;
+const app = initializeApp(config);
+const auth = getAuth(app);
+// Keeps a copy of the library on the device so it can be read offline.
+const db = initializeFirestore(app, { localCache: persistentLocalCache() });
 const list = (uid, name) => collection(db, "users", uid, name);
 const item = (uid, name, id) => doc(db, "users", uid, name, id);
 const clean = s => ({ id: s.id, title: s.title || "", artist: s.artist || "", thumbnail: s.thumbnail || "" });

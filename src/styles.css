@@ -13,3 +13,8 @@
 .file-player{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:20px}.file-player audio{max-width:100%}
 .file-player[hidden]{display:none}
 @media(max-width:760px){.bottom-player .control-btn{padding:3px}.now-copy b{max-width:80px}}
+.seek{display:flex;align-items:center;gap:8px;font-size:10px;color:var(--muted);width:100%;max-width:420px}.seek input{flex:1;min-width:0;accent-color:var(--lime)}
+.queue-panel{position:fixed;left:8px;right:8px;margin-left:auto;bottom:100px;max-width:320px;max-height:50vh;overflow:auto;padding:14px;background:var(--panel2);border:1px solid var(--line);border-radius:12px;z-index:31;font-size:12px}
+.file-filter{display:block;width:100%;max-width:360px;margin-top:16px;padding:11px;border-radius:9px;border:1px solid var(--line);background:var(--panel);color:#fff}
+.bottom-player{height:100px}.app-shell{padding-bottom:310px}
+@media(max-width:760px){.bottom-player{height:104px;grid-template-columns:1fr auto}.youtube-player{bottom:110px}.seek{max-width:190px}.player-status{display:none}.player-right{display:flex;position:fixed;right:8px;bottom:314px;background:var(--panel);border-radius:8px;padding:4px}.player-right input,.player-right .icon-btn,.volume-number{display:none}}
