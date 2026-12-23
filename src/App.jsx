@@ -4,7 +4,7 @@ import {
   SkipForward, Volume2, VolumeX, Menu, X, LogOut, UserRound, Music2,
   Disc3, ListMusic, Shuffle, Repeat, Trash2, FolderOpen, Clock3, Sparkles, ChevronDown, ExternalLink, Youtube
 } from "lucide-react";
-import { hasSupabase, supabase } from "./lib/supabase";
+import * as fb from "./lib/firebase";
 import MyFiles from "./MyFiles";
 
 const demoSongs = [
@@ -43,10 +43,8 @@ function App() {
   const latestSearch = useRef(0);
 
   useEffect(() => {
-    if (!supabase) return;
-    supabase.auth.getSession().then(({ data }) => setSession(data.session));
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, next) => setSession(next));
-    return () => listener.subscription.unsubscribe();
+    if (!fb.hasFirebase) return;
+    return fb.watchSession(setSession);
   }, []);
 
   useEffect(() => {
@@ -55,15 +53,10 @@ function App() {
   }, [session]);
 
   async function loadUserData() {
-    const uid = session.user.id;
-    const [f, p, r] = await Promise.all([
-      supabase.from("favorites").select("*").eq("user_id", uid),
-      supabase.from("playlists").select("*").eq("user_id", uid).order("created_at", { ascending:false }),
-      supabase.from("recently_played").select("*").eq("user_id", uid).order("played_at", { ascending:false }).limit(20)
-    ]);
-    if (!f.error) setFavorites(f.data || []);
-    if (!p.error) setPlaylists(p.data || []);
-    if (!r.error) setRecents(r.data || []);
+    try {
+      const data = await fb.loadLibrary(session.user.id);
+      setFavorites(data.favorites); setPlaylists(data.playlists); setRecents(data.recents);
+    } catch { notify("Could not load your library."); }
   }
 
   function notify(message) {
@@ -74,13 +67,12 @@ function App() {
 
   async function authenticate(e) {
     e.preventDefault(); setAuthError("");
-    if (!hasSupabase) { setAuthError("Connect your Supabase project first. Follow SETUP.md."); return; }
-    const result = authMode === "signup"
-      ? await supabase.auth.signUp({ email, password, options: { data: { username, display_name: username } } })
-      : await supabase.auth.signInWithPassword({ email, password });
-    if (result.error) setAuthError(result.error.message);
-    else if (authMode === "signup" && !result.data.session) setAuthError("Check your email to confirm your account, then log in.");
-    else { setAuthOpen(false); setEmail(""); setPassword(""); setUsername(""); notify("Welcome to VYBE!"); }
+    if (!fb.hasFirebase) { setAuthError("Accounts are not set up yet."); return; }
+    try {
+      if (authMode === "signup") setSession(await fb.signUp(email, password, username));
+      else await fb.logIn(email, password);
+      setAuthOpen(false); setEmail(""); setPassword(""); setUsername(""); notify("Welcome to VYBE!");
+    } catch (error) { setAuthError(error.message); }
   }
 
   async function searchMusic(term = query, autoPlay = false) {
@@ -113,67 +105,65 @@ function App() {
   async function playSong(song) {
     setActive(song); setPlaying(true);
     setRecents(old => [song, ...old.filter(x => x.id !== song.id)].slice(0, 20));
-    if (session && hasSupabase) {
-      await supabase.from("recently_played").insert({
-        user_id: session.user.id, video_id: song.id, title: song.title, artist: song.artist, thumbnail: song.thumbnail
-      });
-    }
+    if (session) fb.saveRecent(session.user.id, song).catch(() => {});
   }
 
   async function toggleFavorite(song) {
-    if (!hasSupabase) { notify("Saving songs is coming soon."); return; }
+    if (!fb.hasFirebase) { notify("Saving songs is coming soon."); return; }
     if (!session) { setAuthOpen(true); notify("Create a free account to save favorites."); return; }
-    const exists = favorites.some(x => x.video_id === song.id);
-    if (exists) {
-      const { error } = await supabase.from("favorites").delete().eq("user_id", session.user.id).eq("video_id", song.id);
-      if (!error) setFavorites(old => old.filter(x => x.video_id !== song.id));
-    } else {
-      const row = { user_id: session.user.id, video_id: song.id, title: song.title, artist: song.artist, thumbnail: song.thumbnail };
-      const { error } = await supabase.from("favorites").insert(row);
-      if (!error) setFavorites(old => [row, ...old]); else notify(error.message);
-    }
+    try {
+      if (favorites.some(x => x.video_id === song.id)) {
+        await fb.removeFavorite(session.user.id, song.id);
+        setFavorites(old => old.filter(x => x.video_id !== song.id));
+      } else {
+        await fb.addFavorite(session.user.id, song);
+        setFavorites(old => [{ ...song, video_id: song.id }, ...old]);
+      }
+    } catch { notify("Could not save that. Try again."); }
   }
 
   async function createPlaylist() {
-    if (!hasSupabase) { notify("Playlists are coming soon."); return; }
+    if (!fb.hasFirebase) { notify("Playlists are coming soon."); return; }
     if (!session) { setAuthOpen(true); return; }
     const name = window.prompt("Give your playlist a name:");
     if (!name?.trim()) return;
-    const { data, error } = await supabase.from("playlists").insert({ user_id: session.user.id, name: name.trim() }).select().single();
-    if (error) notify(error.message);
-    else { setPlaylists(old => [data, ...old]); notify("Playlist created!"); }
+    try {
+      const created = await fb.createList(session.user.id, name.trim().slice(0, 60));
+      setPlaylists(old => [created, ...old]); notify("Playlist created!");
+    } catch { notify("Could not create the playlist."); }
   }
 
   async function addToPlaylist(song, playlist) {
-    const { error } = await supabase.from("playlist_songs").insert({
-      playlist_id: playlist.id, video_id: song.id, title: song.title, artist: song.artist, thumbnail: song.thumbnail
-    });
-    notify(error ? (error.code === "23505" ? "Song is already in that playlist." : error.message) : `Added to ${playlist.name}`);
+    try {
+      await fb.addSong(session.user.id, playlist.id, song);
+      setPlaylists(old => old.map(p => p.id !== playlist.id || p.songs.some(x => x.id === song.id) ? p : { ...p, songs: [...p.songs, song] }));
+      notify(`Added to ${playlist.name}`);
+    } catch { notify("Could not add that song."); }
   }
 
-  async function openPlaylist(playlist) {
-    const { data, error } = await supabase.from("playlist_songs").select("*").eq("playlist_id", playlist.id).order("position");
-    if (error) notify(error.message);
-    else { setCurrentPlaylist({ ...playlist, songs: data || [] }); setView("playlist"); }
-  }
+  function openPlaylist(playlist) { setCurrentPlaylist(playlist); setView("playlist"); }
 
   async function removeFromPlaylist(song) {
-    const { error } = await supabase.from("playlist_songs").delete().eq("playlist_id", currentPlaylist.id).eq("video_id", song.id);
-    if (error) notify(error.message);
-    else setCurrentPlaylist(old => ({ ...old, songs: old.songs.filter(x => x.video_id !== song.id) }));
+    const songs = currentPlaylist.songs.filter(x => x.id !== song.id);
+    try {
+      await fb.setSongs(session.user.id, currentPlaylist.id, songs);
+      setCurrentPlaylist({ ...currentPlaylist, songs });
+      setPlaylists(old => old.map(p => p.id === currentPlaylist.id ? { ...p, songs } : p));
+    } catch { notify("Could not remove that song."); }
   }
 
   async function deletePlaylist() {
     if (!window.confirm(`Delete "${currentPlaylist.name}"?`)) return;
-    const { error } = await supabase.from("playlists").delete().eq("id", currentPlaylist.id);
-    if (error) notify(error.message);
-    else { setPlaylists(old => old.filter(p => p.id !== currentPlaylist.id)); setCurrentPlaylist(null); setView("home"); }
+    try {
+      await fb.deleteList(session.user.id, currentPlaylist.id);
+      setPlaylists(old => old.filter(p => p.id !== currentPlaylist.id)); setCurrentPlaylist(null); setView("home");
+    } catch { notify("Could not delete the playlist."); }
   }
 
-  async function logout() { await supabase.auth.signOut(); notify("Signed out."); }
+  async function logout() { await fb.logOut(); notify("Signed out."); }
 
   const isFavorite = song => favorites.some(x => x.video_id === song.id);
-  const visibleSongs = view === "search" ? searchResults : view === "favorites" ? favorites.map(x => ({ ...x, id:x.video_id })) : view === "recent" ? recents : view === "playlist" ? (currentPlaylist?.songs || []).map(x => ({ ...x, id:x.video_id })) : demoSongs;
+  const visibleSongs = view === "search" ? searchResults : view === "favorites" ? favorites.map(x => ({ ...x, id:x.video_id })) : view === "recent" ? recents : view === "playlist" ? (currentPlaylist?.songs || []) : demoSongs;
   const displayName = session?.user?.user_metadata?.display_name || session?.user?.email?.split("@")[0] || "Listener";
 
   return <div className="app-shell">
@@ -193,7 +183,7 @@ function App() {
         {!playlists.length && <p className="muted tiny">Your playlists will appear here.</p>}
       </div>
       <div className="sidebar-bottom">
-        {hasSupabase&&<div className="free-card"><Sparkles size={18}/><b>Your music, your way.</b><p>Build your library and share your favorite finds.</p><button onClick={()=>session?notify("You're already part of VYBE!"):setAuthOpen(true)}>{session?"YOUR ACCOUNT":"JOIN VYBE — FREE"}</button></div>}
+        {fb.hasFirebase&&<div className="free-card"><Sparkles size={18}/><b>Your music, your way.</b><p>Build your library and share your favorite finds.</p><button onClick={()=>session?notify("You're already part of VYBE!"):setAuthOpen(true)}>{session?"YOUR ACCOUNT":"JOIN VYBE — FREE"}</button></div>}
         <div className="sidebar-user">
           <div className="avatar">{session?displayName[0]?.toUpperCase():"V"}</div>
           <div className="user-copy"><b>{session?displayName:"Guest listener"}</b><span>{session?"Free account":"Listening as guest"}</span></div>
@@ -206,7 +196,7 @@ function App() {
       <header className="topbar">
         <button className="icon-btn mobile-menu" onClick={()=>setMobileNav(true)}><Menu/></button>
         <div className="search-wrap"><Search size={19}/><input id="searchbox" value={query} onChange={e=>onSearchChange(e.target.value)} onKeyDown={e=>e.key==="Enter"&&searchMusic(query, true)} placeholder="Type a song and press Enter"/>{query&&<button className="icon-btn small" onClick={()=>{setQuery("");setSearchResults([]);setView("home")}}><X size={16}/></button>}</div>
-        <div className="top-actions">{!hasSupabase?null:session?<button className="profile-pill" onClick={()=>notify(`Signed in as ${session.user.email}`)}><span className="avatar mini">{displayName[0]?.toUpperCase()}</span>{displayName}</button>:<><button className="text-btn" onClick={()=>{setAuthMode("signup");setAuthOpen(true)}}>Sign up</button><button className="login-btn" onClick={()=>{setAuthMode("login");setAuthOpen(true)}}>Log in</button></>}</div>
+        <div className="top-actions">{!fb.hasFirebase?null:session?<button className="profile-pill" onClick={()=>notify(`Signed in as ${session.user.email}`)}><span className="avatar mini">{displayName[0]?.toUpperCase()}</span>{displayName}</button>:<><button className="text-btn" onClick={()=>{setAuthMode("signup");setAuthOpen(true)}}>Sign up</button><button className="login-btn" onClick={()=>{setAuthMode("login");setAuthOpen(true)}}>Log in</button></>}</div>
       </header>
 
       <div className="content">
