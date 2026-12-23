@@ -6,3 +6,10 @@
 @media(max-width:390px){.top-actions .login-btn{padding:9px 11px;font-size:11px}.hero h1{font-size:43px}.player-controls{gap:5px}.now-playing{gap:7px}.now-playing>img{width:36px;height:36px}}
 .youtube-player.video-visible{width:356px;height:200px}.app-shell{padding-bottom:300px}
 @media(max-width:760px){.youtube-player.video-visible{width:min(356px,calc(100vw - 16px));height:200px}.app-shell{padding-bottom:290px}}
+.control-btn.on{color:var(--lime)}
+.add-select{width:30px;background:#171a21;color:#fff;border:0;border-radius:6px;padding:4px}
+.file-row{display:flex;justify-content:space-between;gap:10px;margin-top:10px;padding:12px;background:var(--panel);border-radius:9px}
+.file-name{border:0;background:transparent;color:inherit;text-align:left;overflow-wrap:anywhere}
+.file-player{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:20px}.file-player audio{max-width:100%}
+.file-player[hidden]{display:none}
+@media(max-width:760px){.bottom-player .control-btn{padding:3px}.now-copy b{max-width:80px}}
